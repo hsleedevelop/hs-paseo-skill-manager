@@ -1,0 +1,237 @@
+import { createHash } from "node:crypto";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
+import type { Provider, Source, Tab } from "../shared/skills.ts";
+import { parseSkill, type Frontmatter } from "./frontmatter.ts";
+import type { Roots } from "./paths.ts";
+
+export type FoundPlace = { tab: Tab; callName: string; source: Source; plugin: string | null; enabled: boolean };
+export type FoundSkill = {
+  id: string;
+  name: string;
+  /** The real SKILL.md, after links. */
+  path: string;
+  description: string;
+  hash: string;
+  parsed: Frontmatter;
+  userOnly: boolean;
+  installedAt: number | null;
+  installedKnown: boolean;
+  places: FoundPlace[];
+};
+export type Inventory = { skills: FoundSkill[]; tabs: Tab[]; routerDir: string | null; settings: ClaudeSettings };
+export type ClaudeSettings = { env?: Record<string, string>; enabledPlugins?: Record<string, boolean>; pluginConfigs?: Record<string, { options?: Record<string, unknown> }> };
+
+/** `named`: called by the name in its frontmatter, as Claude Code does for plugin skills. */
+type Candidate = FoundPlace & { file: string; installedAt?: number; named?: boolean };
+
+async function json<T>(path: string): Promise<T | null> {
+  try {
+    return JSON.parse(await readFile(path, "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+const list = (dir: string) => readdir(dir).catch(() => [] as string[]);
+const exists = (path: string) => stat(path).then(() => true, () => false);
+const dateOf = (value: string | number | undefined) => {
+  const time = value === undefined ? NaN : new Date(value).getTime();
+  return Number.isFinite(time) ? time : undefined;
+};
+
+/** The skill folders directly inside `dir`. */
+async function skillsIn(dir: string): Promise<string[]> {
+  const files = (await list(dir)).map((name) => join(dir, name, "SKILL.md"));
+  const found = await Promise.all(files.map(exists));
+  return files.filter((_, index) => found[index]);
+}
+
+/** A plugin's skills: the paths it declares, else its `skills` folder, else a SKILL.md at its root. */
+async function pluginSkills(root: string, declared: unknown): Promise<string[]> {
+  const paths = (Array.isArray(declared) ? declared : [declared]).filter((path): path is string => typeof path === "string");
+  const files: string[] = [];
+  for (const path of paths.length > 0 ? paths : ["skills"]) {
+    const dir = resolve(root, path);
+    if (await exists(join(dir, "SKILL.md"))) files.push(join(dir, "SKILL.md"));
+    else files.push(...(await skillsIn(dir)));
+  }
+  if (files.length === 0 && (await exists(join(root, "SKILL.md")))) files.push(join(root, "SKILL.md"));
+  return files;
+}
+
+type Manifest = { name?: string; skills?: unknown };
+const manifestOf = (root: string, folder: string) => json<Manifest>(join(root, folder, "plugin.json"));
+
+async function newest(dirs: string[]): Promise<string | null> {
+  const times = await Promise.all(dirs.map((dir) => stat(dir).then((info) => (info.isDirectory() ? info.mtimeMs : -1), () => -1)));
+  const best = times.indexOf(Math.max(...times));
+  return best >= 0 && times[best]! >= 0 ? dirs[best]! : null;
+}
+
+async function claudeSkills(roots: Roots, settings: ClaudeSettings): Promise<{ found: Candidate[]; routerDir: string | null }> {
+  const found: Candidate[] = [];
+  let routerDir: string | null = null;
+  const add = (files: string[], plugin: string | null, source: Source, enabled: boolean, installedAt?: number, root?: string) => {
+    for (const file of files) {
+      const own = dirname(file) === root ? plugin! : basename(dirname(file));
+      found.push({ tab: "claude", file, callName: plugin ? `${plugin}:${own}` : own, source, plugin, enabled, installedAt, named: plugin !== null });
+    }
+  };
+  add(await skillsIn(join(roots.claude, "skills")), null, "user", true);
+
+  const installed = await json<{ plugins?: Record<string, { installPath: string; installedAt?: string; entryDeclarations?: { skills?: unknown } }[]> }>(join(roots.claude, "plugins", "installed_plugins.json"));
+  for (const [key, entries] of Object.entries(installed?.plugins ?? {})) {
+    const entry = entries[0];
+    if (!entry) continue;
+    const manifest = await manifestOf(entry.installPath, ".claude-plugin");
+    const plugin = manifest?.name ?? key.split("@")[0]!;
+    const enabled = settings.enabledPlugins?.[key] === true;
+    if (plugin === "hs-router" && enabled) routerDir = entry.installPath;
+    add(await pluginSkills(entry.installPath, entry.entryDeclarations?.skills ?? manifest?.skills), plugin, "plugin", enabled, dateOf(entry.installedAt), entry.installPath);
+  }
+
+  // Checkouts loaded straight from a folder. The variable usually lives in settings.json, which the
+  // daemon's own environment does not have.
+  const folders = (settings.env?.CLAUDE_CODE_PLUGIN_DIRS ?? roots.pluginDirs).split(":").filter(Boolean);
+  for (const folder of folders) {
+    const root = folder.replace(/^~(?=\/)|^\$HOME(?=\/)/, roots.home);
+    const manifest = await manifestOf(root, ".claude-plugin");
+    if (!manifest) continue;
+    const plugin = manifest.name ?? basename(root);
+    if (plugin === "hs-router") routerDir = root;
+    add(await pluginSkills(root, manifest.skills), plugin, "plugin", true, undefined, root);
+  }
+
+  // Plugins synced from the claude.ai account. `name~g2` is a newer copy of `name`.
+  const synced = join(roots.claude, "plugins", "synced");
+  for (const account of (await list(synced)).filter((name) => !name.startsWith("."))) {
+    const byName = new Map<string, { root: string; generation: number; skills: unknown }>();
+    for (const name of (await list(join(synced, account))).filter((entry) => !entry.startsWith("."))) {
+      const root = join(synced, account, name);
+      const manifest = await manifestOf(root, ".claude-plugin");
+      if (!manifest?.name) continue;
+      const generation = Number(/~g(\d+)$/.exec(name)?.[1] ?? 1);
+      if ((byName.get(manifest.name)?.generation ?? 0) < generation) byName.set(manifest.name, { root, generation, skills: manifest.skills });
+    }
+    for (const [plugin, { root, skills }] of byName) {
+      add(await pluginSkills(root, skills), plugin, "account", settings.enabledPlugins?.[`${plugin}@synced`] !== false, undefined, root);
+    }
+  }
+  return { found, routerDir };
+}
+
+/** `[plugins."name@marketplace"]` tables of Codex's config.toml with their `enabled` value. */
+export function codexPlugins(toml: string): { name: string; market: string; enabled: boolean }[] {
+  const tables = toml.matchAll(/^\[plugins\."([^"@]+)@([^"]+)"\][^\n]*\n((?:(?!\[)[^\n]*(?:\n|$))*)/gm);
+  return [...tables].map(([, name, market, body]) => ({ name: name!, market: market!, enabled: !/^\s*enabled\s*=\s*false/m.test(body!) }));
+}
+
+async function codexSkills(roots: Roots): Promise<Candidate[]> {
+  const found: Candidate[] = [];
+  const add = (files: string[], plugin: string | null, source: Source, enabled: boolean) => {
+    for (const file of files) {
+      const name = basename(dirname(file));
+      found.push({ tab: "codex", file, callName: plugin ? `${plugin}:${name}` : name, source, plugin, enabled });
+    }
+  };
+  add(await skillsIn(join(roots.codex, "skills")), null, "user", true);
+  add(await skillsIn(join(roots.codex, "skills", ".system")), null, "builtin", true);
+  const cache = join(roots.codex, "plugins", "cache");
+  const configured = codexPlugins(await readFile(join(roots.codex, "config.toml"), "utf8").catch(() => ""));
+  // Installed through the Codex app, which marks the folder instead of writing config.toml.
+  const remote = "openai-curated-remote";
+  for (const name of await list(join(cache, remote))) {
+    if (await exists(join(cache, remote, name, ".codex-remote-plugin-install.json"))) configured.push({ name, market: remote, enabled: true });
+  }
+  for (const { name, market, enabled } of configured) {
+    const dir = join(cache, market, name);
+    const root = await newest((await list(dir)).filter((entry) => !entry.startsWith(".")).map((entry) => join(dir, entry)));
+    if (!root) continue;
+    const manifest = (await manifestOf(root, ".codex-plugin")) ?? (await manifestOf(root, ".claude-plugin"));
+    add(await pluginSkills(root, manifest?.skills), manifest?.name ?? name, "plugin", enabled);
+  }
+  return found;
+}
+
+async function cursorSkills(roots: Roots): Promise<Candidate[]> {
+  const found: Candidate[] = [];
+  const add = (files: string[], plugin: string | null, source: Source) => {
+    for (const file of files) found.push({ tab: "cursor", file, callName: basename(dirname(file)), source, plugin, enabled: true });
+  };
+  add(await skillsIn(join(roots.cursor, "skills")), null, "user");
+  add(await skillsIn(join(roots.cursor, "skills-cursor")), null, "builtin");
+  const cache = join(roots.cursor, "plugins", "cache", "cursor-public");
+  for (const folder of await list(cache)) {
+    const entries = await list(join(cache, folder));
+    // The copy under a plugin's number is marked as installed; the one under its name is not.
+    const root = await newest(entries.filter((name) => entries.includes(`${name}.installed`)).map((name) => join(cache, folder, name)));
+    if (!root) continue;
+    const manifest = await manifestOf(root, ".cursor-plugin");
+    add(await pluginSkills(root, manifest?.skills), manifest?.name ?? folder, "plugin");
+  }
+  return found;
+}
+
+/** The providers turned on in Paseo. */
+async function activeProviders(roots: Roots): Promise<Provider[]> {
+  const config = await json<{ agents?: { providers?: Record<string, { enabled?: boolean }> } }>(join(roots.paseo, "config.json"));
+  const set = config?.agents?.providers ?? {};
+  const active: Provider[] = [];
+  if (set.claude?.enabled !== false && (await exists(roots.claude))) active.push("claude");
+  if (set.codex?.enabled !== false && (await exists(roots.codex))) active.push("codex");
+  if (set.cursor && set.cursor.enabled !== false && (await exists(roots.cursor))) active.push("cursor");
+  return active;
+}
+
+export async function readInventory(roots: Roots): Promise<Inventory> {
+  const settings = (await json<ClaudeSettings>(join(roots.claude, "settings.json"))) ?? {};
+  const active = await activeProviders(roots);
+  const claude = active.includes("claude") ? await claudeSkills(roots, settings) : { found: [], routerDir: null };
+  const shared = await skillsIn(join(roots.agents, "skills"));
+  const lock = await json<{ skills?: Record<string, { installedAt?: string }> }>(join(roots.agents, ".skill-lock.json"));
+  const candidates: Candidate[] = [
+    ...shared.map((file): Candidate => {
+      const callName = basename(dirname(file));
+      return { tab: "shared", file, callName, source: "user", plugin: null, enabled: true, installedAt: dateOf(lock?.skills?.[callName]?.installedAt) };
+    }),
+    ...claude.found,
+    ...(active.includes("codex") ? await codexSkills(roots) : []),
+    ...(active.includes("cursor") ? await cursorSkills(roots) : []),
+  ];
+  // Codex and Cursor read the shared folder themselves; Claude Code needs a link.
+  for (const tab of ["codex", "cursor"] as const) {
+    if (active.includes(tab)) candidates.push(...shared.map((file): Candidate => ({ tab, file, callName: basename(dirname(file)), source: "user", plugin: null, enabled: true })));
+  }
+
+  const skills = new Map<string, FoundSkill>();
+  for (const { file, installedAt, named, ...place } of candidates) {
+    try {
+      const path = await realpath(file);
+      let skill = skills.get(path);
+      if (!skill) {
+        const [text, folder] = await Promise.all([readFile(path, "utf8"), stat(dirname(path))]);
+        const parsed = parseSkill(text);
+        skill = {
+          id: createHash("sha256").update(path).digest("hex").slice(0, 16),
+          name: place.callName.split(":").at(-1)!,
+          path,
+          description: parsed.fields.description ?? "",
+          hash: createHash("sha256").update(text).digest("hex"),
+          parsed,
+          userOnly: parsed.fields["disable-model-invocation"] === "true",
+          installedAt: folder.birthtimeMs || null,
+          installedKnown: false,
+          places: [],
+        };
+        skills.set(path, skill);
+      }
+      if (named && skill.parsed.fields.name) place.callName = `${place.plugin}:${skill.parsed.fields.name}`;
+      if (installedAt !== undefined && !skill.installedKnown) Object.assign(skill, { installedAt, installedKnown: true });
+      if (!skill.places.some(({ tab, callName }) => tab === place.tab && callName === place.callName)) skill.places.push(place);
+    } catch {
+      // Removed or unreadable since the folder was listed.
+    }
+  }
+  return { skills: [...skills.values()], tabs: ["shared", ...active], routerDir: claude.routerDir, settings };
+}

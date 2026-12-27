@@ -1,0 +1,13 @@
+{
+  "id": "hs-skill-manager",
+  "name": "HS Skill Manager",
+  "description": "Browse the skills installed on this host by provider, with usage, install date, summaries, triggers and hs-router picks.",
+  "translations": {
+    "ko": {
+      "description": "이 호스트에 설치된 스킬을 공용·프로바이더별로 보고, 사용 기록·설치일·요약·트리거와 hs-router 추천 이력을 확인합니다."
+    }
+  },
+  "requirements": {
+    "paseo": ">=0.22.4"
+  }
+}
