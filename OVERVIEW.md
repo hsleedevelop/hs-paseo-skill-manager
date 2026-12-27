@@ -5,7 +5,7 @@ HS Skill Manager lists the skills installed on a Paseo host in one screen, so yo
 - **Shared** holds `~/.agents/skills`. Its counts add up every provider.
 - **Claude**, **Codex** and **Cursor** appear when the provider is on in Paseo. Each lists your own skills, the ones its plugins bring, and the built-in ones that have a file. A shared skill shows there too, marked Shared.
 
-Sort by calls in the last 30 days, all calls, last use, name or install date. Filter by used, never used, run by you only, and by where the skill came from.
+Sort by calls in the last 30 days, all calls, last use, name or install date. Filter by used, never used, run by you only, and by where the skill came from. Drag the bar between the list and the details to resize them; the width is kept on each device.
 
 ## Each skill
 

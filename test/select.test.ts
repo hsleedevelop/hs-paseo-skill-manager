@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { rowsOf, selectRows, switchTab } from "../client/select.ts";
+import { clampListWidth } from "../client/split-width.ts";
 import { parseReply, promptFor } from "../server/summary-prompt.ts";
 import type { Skill } from "../shared/skills.ts";
 
@@ -37,4 +38,11 @@ test("leaving the Claude tab drops the filter only it has", () => {
   const selection = { ...all, tab: "claude" as const, source: "plugin" as const };
   assert.deepEqual(switchTab({ ...selection, use: "picked" }, "codex"), { tab: "codex", source: "all", use: "all" });
   assert.equal(switchTab({ ...selection, use: "unused" }, "codex").use, "unused");
+});
+
+test("the list width leaves room for both panes", () => {
+  assert.equal(clampListWidth(100, 1200), 320);
+  assert.equal(clampListWidth(5000, 1200), 860);
+  assert.equal(clampListWidth(600, 500), 320);
+  assert.equal(clampListWidth(460, 0), 460);
 });

@@ -13,3 +13,11 @@ export const skillSettings = defineSettings({
   }),
 });
 export type SkillSettings = z.output<typeof skillSettings.schema>;
+
+/** Kept on each device, because it depends on the size of its screen. */
+export const layoutSettings = defineSettings({
+  id: "hs-skill-manager-layout",
+  scope: "device",
+  version: 1,
+  schema: z.object({ listWidth: z.number().int().min(200).max(4000).default(460) }),
+});

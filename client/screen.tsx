@@ -1,7 +1,7 @@
 import { useSettings, useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { FlatList, Icon, ProviderIcon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
-import { useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { PixelRatio, Pressable, Text, View, type FlatList as NativeFlatList } from "react-native";
 import { skillSettings } from "../shared/settings";
 import type { Source, Tab } from "../shared/skills";
 import { useSkills, useSummaries, useSummaryLanguage } from "./data";
@@ -9,10 +9,14 @@ import { DetailPane } from "./detail";
 import { formatDate, usageParts } from "./format";
 import { messages } from "./messages";
 import { rowsOf, selectRows, sorts, startsAscending, switchTab, uses, type Row, type Selection } from "./select";
+import { SplitView } from "./split";
 import { Button, Chip, errorText, IconButton, Notice, Section, Tag, wrapRow, type Colors } from "./ui";
 
 const SORTS = { calls30: "sortCalls30", calls: "sortCalls", last: "sortLast", name: "sortName", installed: "sortInstalled" } as const;
 const SOURCES = { user: "sourceUser", plugin: "sourcePlugin", account: "sourceAccount", builtin: "sourceBuiltin" } as const;
+/** Every row is the same height, so the list knows its full length before it draws it. */
+const ROW_PADDING = 25;
+const ROW_TEXT = 69;
 const START: Selection = { tab: "shared", query: "", sort: "calls30", ascending: false, use: "all", source: "all", disabled: false };
 
 export function SkillScreen({ theme, layout }: PluginScreenProps) {
@@ -26,6 +30,10 @@ export function SkillScreen({ theme, layout }: PluginScreenProps) {
   const [showSettings, setShowSettings] = useState(false);
   const [asking, setAsking] = useState(false);
   const { tab, query, sort, ascending, use, source, disabled } = selection;
+  const scroller = useRef<NativeFlatList<Row>>(null);
+  const rowHeight = Math.ceil(ROW_PADDING + ROW_TEXT * PixelRatio.getFontScale());
+  // Another tab, sort or filter is another list, so it starts at its first row.
+  useEffect(() => scroller.current?.scrollToOffset({ offset: 0, animated: false }), [selection]);
   const set = (patch: Partial<Selection>) => {
     setAsking(false);
     setSelection((before) => ({ ...before, ...patch }));
@@ -35,6 +43,7 @@ export function SkillScreen({ theme, layout }: PluginScreenProps) {
   const all = useMemo(() => rowsOf(data?.skills ?? [], tab), [data, tab]);
   const rows = useMemo(() => selectRows(all, selection), [all, selection]);
   const present = useMemo(() => (Object.keys(SOURCES) as Source[]).filter((name) => all.some(({ place }) => place.source === name)), [all]);
+  const off = all.filter(({ place }) => !place.enabled).length;
   const open = openKey === null ? undefined : all.find(({ key }) => key === openKey);
   const missing = [...new Set(rows.filter(({ skill }) => skill.summary === null).map(({ skill }) => skill.id))];
   const running = summaries.state?.running ?? false;
@@ -84,7 +93,7 @@ export function SkillScreen({ theme, layout }: PluginScreenProps) {
         {all.some(({ place }) => !place.enabled) && <Chip toggle title={t("showDisabled")} active={disabled} colors={colors} onPress={() => set({ disabled: !disabled })} />}
       </View>
       <View style={wrapRow}>
-        <View style={{ flex: 1, minWidth: 120 }}><Notice text={data ? t("count", { shown: rows.length, total: all.length }) : t("loading")} colors={colors} /></View>
+        <View style={{ flex: 1, minWidth: 120 }}><Notice text={data ? [t("count", { shown: rows.length, total: disabled ? all.length : all.length - off }), !disabled && off > 0 ? t("hiddenOff", { count: off }) : ""].filter(Boolean).join(" · ") : t("loading")} colors={colors} /></View>
         {running
           ? <><Notice text={t("summarizing", { done: summaries.state!.done, total: summaries.state!.total })} colors={colors} /><Button title={t("stop")} icon="Square" colors={colors} onPress={summaries.stop} /></>
           : data && <Button title={missing.length > 0 ? t("summarize", { count: missing.length }) : t("allSummarized")} icon="Sparkles" colors={colors} disabled={missing.length === 0} onPress={() => setAsking(true)} />}
@@ -116,14 +125,17 @@ export function SkillScreen({ theme, layout }: PluginScreenProps) {
   );
 
   const list = (
-    <View style={{ flex: layout.compact ? 1 : undefined, width: layout.compact ? undefined : 460, borderRightWidth: layout.compact ? 0 : 1, borderColor: colors.border }}>
+    <View style={{ flex: 1 }}>
       {header}
       <FlatList
+        ref={scroller}
         data={rows}
         keyExtractor={({ key }) => key}
+        // Without heights the list ends after the first few dozen rows until it is scrolled.
+        getItemLayout={(_rows, index) => ({ length: rowHeight, offset: rowHeight * index, index })}
         keyboardShouldPersistTaps="handled"
         style={{ flex: 1 }}
-        renderItem={({ item }) => <SkillRow row={item} active={item.key === openKey} colors={colors} onPress={() => setOpenKey(item.key)} />}
+        renderItem={({ item }) => <SkillRow row={item} height={rowHeight} active={item.key === openKey} colors={colors} onPress={() => setOpenKey(item.key)} />}
         ListFooterComponent={footer || null}
       />
     </View>
@@ -135,7 +147,7 @@ export function SkillScreen({ theme, layout }: PluginScreenProps) {
     </ScrollView>
   );
   if (layout.compact) return <View style={{ flex: 1, backgroundColor: colors.surface0 }}>{open ? detail : list}</View>;
-  return <View style={{ flex: 1, flexDirection: "row", backgroundColor: colors.surface0 }}>{list}{detail}</View>;
+  return <SplitView list={list} detail={detail} label={t("resize")} colors={colors} />;
 }
 
 function TabButton({ tab, title, count, active, colors, onPress }: { tab: Tab; title: string; count: number; active: boolean; colors: Colors; onPress(): void }) {
@@ -155,7 +167,7 @@ function TabButton({ tab, title, count, active, colors, onPress }: { tab: Tab; t
   );
 }
 
-function SkillRow({ row: { skill, place }, active, colors, onPress }: { row: Row; active: boolean; colors: Colors; onPress(): void }) {
+function SkillRow({ row: { skill, place }, height, active, colors, onPress }: { row: Row; height: number; active: boolean; colors: Colors; onPress(): void }) {
   const { t, locale } = useTranslation(messages);
   const shared = place.tab !== "shared" && skill.places.some(({ tab }) => tab === "shared");
   const date = skill.installedAt === null ? [] : [t(skill.installedKnown ? "installed" : "installedGuess", { date: formatDate(skill.installedAt, locale) })];
@@ -165,17 +177,17 @@ function SkillRow({ row: { skill, place }, active, colors, onPress }: { row: Row
       accessibilityLabel={place.callName}
       accessibilityState={{ selected: active }}
       onPress={onPress}
-      style={({ pressed }) => ({ gap: 3, paddingVertical: 9, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: active || pressed ? colors.surface2 : "transparent", opacity: place.enabled ? 1 : 0.6 })}
+      style={({ pressed }) => ({ height, overflow: "hidden", gap: 3, paddingVertical: 9, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: active || pressed ? colors.surface2 : "transparent", opacity: place.enabled ? 1 : 0.6 })}
     >
-      <View style={wrapRow}>
-        <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: 13, fontWeight: "600", flexShrink: 1 }}>{place.callName}</Text>
+      <View style={{ ...wrapRow, flexWrap: "nowrap" }}>
+        <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: 13, lineHeight: 18, fontWeight: "600", flexShrink: 1 }}>{place.callName}</Text>
         {shared && <Tag text={t("shared")} colors={colors} />}
         {place.source !== "user" && <Tag text={t(SOURCES[place.source])} colors={colors} />}
         {skill.userOnly && <Tag text={t("userOnly")} colors={colors} />}
         {!place.enabled && <Tag text={t("disabled")} colors={colors} tone="warning" />}
       </View>
       <Text numberOfLines={2} style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{skill.summary ?? skill.description}</Text>
-      <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: 11 }}>{[...usageParts(place.usage, t), ...date].join(" · ")}</Text>
+      <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: 11, lineHeight: 15 }}>{[...usageParts(place.usage, t), ...date].join(" · ")}</Text>
     </Pressable>
   );
 }
