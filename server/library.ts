@@ -144,6 +144,11 @@ export class SkillLibrary {
     };
   }
 
+  async find(name: string): Promise<{ id: string | null }> {
+    const { skills } = await this.read();
+    return { id: matcher(skills, "claude", this.builtin(skills))(name)?.id ?? null };
+  }
+
   async detail(id: string, lang: string): Promise<SkillDetail> {
     const { skills, router } = await this.read();
     const skill = skills.find((candidate) => candidate.id === id);

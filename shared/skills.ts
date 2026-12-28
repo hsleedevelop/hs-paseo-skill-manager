@@ -107,6 +107,13 @@ export const skillDetail = defineRpc({
 });
 export type SkillDetail = z.output<typeof skillDetail.output>;
 
+/** The skill a name in Claude's records means, such as the one another plugin asks this one to open. */
+export const findSkill = defineRpc({
+  name: "skills.find",
+  input: z.object({ name: z.string().min(1).max(200) }),
+  output: z.object({ id: z.string().nullable() }),
+});
+
 /** Reads the opening of the prompts from Claude's transcripts. They are never stored by the plugin. */
 export const pickPrompts = defineRpc({
   name: "router.prompts",

@@ -13,6 +13,8 @@ Sort by calls in the last 30 days, all calls, last use, name or install date. Fi
 - Its use per provider. For Claude, that is every time the model called it or you typed its name. Codex and Cursor do not record when the model picks a skill itself, so the sessions that opened SKILL.md are shown apart, as an estimate.
 - With the hs-router mod for Claude Code: when its catalog recommends the skill, how often it was picked, and the start of the requests that led to it.
 
+Another plugin can open one skill as a workspace tab: `workspaceLayout.open({ panelId: "hs-skill-manager/skill", params: { name } })`, with the name Claude calls it by. The hs-dev band does this from its router line.
+
 ## Where data goes
 
 - Counts and summaries are kept in `~/.paseo/plugin-data/hs-skill-manager/skills.db` on the host, so they outlive the transcripts they came from. It holds names and times, no conversation text. Request text is read from Claude's transcripts when you open a skill.
