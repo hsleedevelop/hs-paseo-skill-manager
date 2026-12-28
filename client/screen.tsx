@@ -1,6 +1,6 @@
 import { useSettings, useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { FlatList, Icon, ProviderIcon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { PixelRatio, Pressable, Text, View, type FlatList as NativeFlatList } from "react-native";
 import { skillSettings } from "../shared/settings";
 import type { Source, Tab } from "../shared/skills";
@@ -10,6 +10,7 @@ import { formatDate, usageParts } from "./format";
 import { messages } from "./messages";
 import { rowsOf, selectRows, sorts, startsAscending, switchTab, uses, type Row, type Selection } from "./select";
 import { SplitView } from "./split";
+import { readView, subscribeView, updateView } from "./view-store";
 import { Button, Chip, errorText, IconButton, Notice, Section, Tag, wrapRow, type Colors } from "./ui";
 
 const SORTS = { calls30: "sortCalls30", calls: "sortCalls", last: "sortLast", name: "sortName", installed: "sortInstalled" } as const;
@@ -17,16 +18,15 @@ const SOURCES = { user: "sourceUser", plugin: "sourcePlugin", account: "sourceAc
 /** Every row is the same height, so the list knows its full length before it draws it. */
 const ROW_PADDING = 25;
 const ROW_TEXT = 69;
-const START: Selection = { tab: "shared", query: "", sort: "calls30", ascending: false, use: "all", source: "all", disabled: false };
 
-export function SkillScreen({ theme, layout }: PluginScreenProps) {
+export function SkillScreen({ theme, layout, host }: PluginScreenProps) {
   const { colors } = theme;
   const { t, locale } = useTranslation(messages);
   const lang = useSummaryLanguage();
   const skills = useSkills(lang);
   const summaries = useSummaries();
-  const [selection, setSelection] = useState(START);
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  const { selection, openKey } = useSyncExternalStore(subscribeView, () => readView(host.id));
+  const setOpenKey = (key: string | null) => updateView(host.id, () => ({ openKey: key }));
   const [showSettings, setShowSettings] = useState(false);
   const [asking, setAsking] = useState(false);
   const { tab, query, sort, ascending, use, source, disabled } = selection;
@@ -36,7 +36,7 @@ export function SkillScreen({ theme, layout }: PluginScreenProps) {
   useEffect(() => scroller.current?.scrollToOffset({ offset: 0, animated: false }), [selection]);
   const set = (patch: Partial<Selection>) => {
     setAsking(false);
-    setSelection((before) => ({ ...before, ...patch }));
+    updateView(host.id, (view) => ({ selection: { ...view.selection, ...patch } }));
   };
 
   const data = skills.data;

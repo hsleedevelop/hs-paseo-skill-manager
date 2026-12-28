@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { rowsOf, selectRows, switchTab } from "../client/select.ts";
 import { clampListWidth } from "../client/split-width.ts";
+import { readView, subscribeView, updateView } from "../client/view-store.ts";
 import { parseReply, promptFor } from "../server/summary-prompt.ts";
 import type { Skill } from "../shared/skills.ts";
 
@@ -45,4 +46,17 @@ test("the list width leaves room for both panes", () => {
   assert.equal(clampListWidth(5000, 1200), 860);
   assert.equal(clampListWidth(600, 500), 320);
   assert.equal(clampListWidth(460, 0), 460);
+});
+
+test("the view is kept per host and tells every open copy of the screen", () => {
+  let told = 0;
+  const stop = subscribeView(() => told++);
+  updateView("a", ({ selection }) => ({ selection: { ...selection, tab: "claude", use: "used" }, openKey: "k" }));
+  updateView("a", ({ selection }) => ({ selection: { ...selection, sort: "name" } }));
+  stop();
+  updateView("a", () => ({ openKey: null }));
+  assert.equal(told, 2);
+  const { selection, openKey } = readView("a");
+  assert.deepEqual([selection.tab, selection.use, selection.sort, openKey], ["claude", "used", "name", null]);
+  assert.equal(readView("b").selection.tab, "shared");
 });
