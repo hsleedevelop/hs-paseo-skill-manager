@@ -2,7 +2,7 @@ import { useRpc, useSettings, useTranslation } from "@getpaseo/plugin/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { skillSettings } from "../shared/settings";
-import { getSummaries, listSkills, pickPrompts, refreshSkills, skillDetail, startSummaries, stopSummaries, type SummaryState } from "../shared/skills";
+import { findSkill, getSummaries, listSkills, pickPrompts, refreshSkills, skillDetail, startSummaries, stopSummaries, type SummaryState } from "../shared/skills";
 import { messages } from "./messages";
 
 const KEY = "hs-skill-manager";
@@ -31,6 +31,11 @@ export function useSkills(lang: string | null) {
   // Reads what was added since the last visit, once per visit.
   useEffect(() => reload.mutate(), []);
   return { ...query, reload: () => reload.mutate(), reloadError: reload.error };
+}
+
+export function useFindSkill(name: string) {
+  const find = useRpc(findSkill);
+  return useQuery({ queryKey: [KEY, "find", name], queryFn: () => find({ name }) });
 }
 
 export function useSkillDetail(id: string, lang: string | null) {

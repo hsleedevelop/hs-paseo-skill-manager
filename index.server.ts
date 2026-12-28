@@ -23,6 +23,7 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(rpc.listSkills, ({ lang }) => library.list(lang));
   server.handle(rpc.skillDetail, ({ id, lang }) => library.detail(id, lang));
+  server.handle(rpc.findSkill, ({ name }) => library.find(name));
   server.handle(rpc.pickPrompts, async ({ ids }) => ({ prompts: await library.prompts(ids) }));
   server.handle(rpc.refreshSkills, () => library.refresh());
   server.handle(rpc.startSummaries, ({ ids, lang }) => library.startSummaries(ids, lang));

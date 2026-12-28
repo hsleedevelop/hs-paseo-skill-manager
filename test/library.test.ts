@@ -220,3 +220,10 @@ test("reads Codex plugin tables", () => {
     { name: "p", market: "m", enabled: true }, { name: "q", market: "n", enabled: false },
   ]);
 });
+
+test("a recorded name finds its skill, and a name without a file finds none", async () => {
+  const { library } = make();
+  const [deck] = (await library.list("ko")).skills;
+  assert.deepEqual(await library.find("deck"), { id: deck!.id });
+  assert.deepEqual(await library.find("other:deck"), { id: null });
+});
