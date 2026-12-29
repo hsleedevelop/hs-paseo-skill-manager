@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { rowsOf, selectRows, switchTab } from "../client/select.ts";
+import { rowWindow, stepAt } from "../client/row-window.ts";
 import { clampListWidth } from "../client/split-width.ts";
 import { readView, subscribeView, updateView } from "../client/view-store.ts";
 import { parseReply, promptFor } from "../server/summary-prompt.ts";
@@ -59,4 +60,22 @@ test("the view is kept per host and tells every open copy of the screen", () => 
   const { selection, openKey } = readView("a");
   assert.deepEqual([selection.tab, selection.use, selection.sort, openKey], ["claude", "used", "name", null]);
   assert.equal(readView("b").selection.tab, "shared");
+});
+
+test("every row on screen is drawn at any scroll position", () => {
+  const rowHeight = 94;
+  for (const count of [0, 1, 9, 249, 509]) {
+    for (const viewRows of [6, 22, 60]) {
+      const bottom = Math.max(0, (count - viewRows) * rowHeight);
+      for (let offset = 0; offset <= bottom; offset += 37) {
+        const { start, end } = rowWindow(stepAt(offset, rowHeight), viewRows, count);
+        assert.ok(start <= Math.floor(offset / rowHeight) && end >= Math.min(count, Math.ceil(offset / rowHeight) + viewRows), `${count} ${viewRows} ${offset}`);
+        assert.ok(end - start <= viewRows + 35);
+      }
+      // Still scrolled far down when a filter leaves fewer rows.
+      const after = rowWindow(stepAt(400_000, rowHeight), viewRows, count);
+      assert.ok(after.end === count && after.end - after.start >= Math.min(count, viewRows));
+    }
+  }
+  assert.equal(stepAt(-80, rowHeight), 0);
 });

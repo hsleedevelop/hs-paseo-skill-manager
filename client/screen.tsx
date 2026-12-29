@@ -1,13 +1,14 @@
 import { useSettings, useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
-import { FlatList, Icon, ProviderIcon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { PixelRatio, Pressable, Text, View, type FlatList as NativeFlatList } from "react-native";
+import { Icon, ProviderIcon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { PixelRatio, Pressable, Text, View } from "react-native";
 import { skillSettings } from "../shared/settings";
 import type { Source, Tab } from "../shared/skills";
 import { useSkills, useSummaries, useSummaryLanguage } from "./data";
 import { DetailPane } from "./detail";
 import { formatDate, usageParts } from "./format";
 import { messages } from "./messages";
+import { RowList } from "./row-list";
 import { rowsOf, selectRows, sorts, startsAscending, switchTab, uses, type Row, type Selection } from "./select";
 import { SplitView } from "./split";
 import { readView, subscribeView, updateView } from "./view-store";
@@ -30,10 +31,7 @@ export function SkillScreen({ theme, layout, host }: PluginScreenProps) {
   const [showSettings, setShowSettings] = useState(false);
   const [asking, setAsking] = useState(false);
   const { tab, query, sort, ascending, use, source, disabled } = selection;
-  const scroller = useRef<NativeFlatList<Row>>(null);
   const rowHeight = Math.ceil(ROW_PADDING + ROW_TEXT * PixelRatio.getFontScale());
-  // Another tab, sort or filter is another list, so it starts at its first row.
-  useEffect(() => scroller.current?.scrollToOffset({ offset: 0, animated: false }), [selection]);
   const set = (patch: Partial<Selection>) => {
     setAsking(false);
     updateView(host.id, (view) => ({ selection: { ...view.selection, ...patch } }));
@@ -127,16 +125,13 @@ export function SkillScreen({ theme, layout, host }: PluginScreenProps) {
   const list = (
     <View style={{ flex: 1 }}>
       {header}
-      <FlatList
-        ref={scroller}
-        data={rows}
-        keyExtractor={({ key }) => key}
-        // Without heights the list ends after the first few dozen rows until it is scrolled.
-        getItemLayout={(_rows, index) => ({ length: rowHeight, offset: rowHeight * index, index })}
-        keyboardShouldPersistTaps="handled"
-        style={{ flex: 1 }}
-        renderItem={({ item }) => <SkillRow row={item} height={rowHeight} active={item.key === openKey} colors={colors} onPress={() => setOpenKey(item.key)} />}
-        ListFooterComponent={footer || null}
+      <RowList
+        items={rows}
+        rowHeight={rowHeight}
+        keyOf={({ key }) => key}
+        renderRow={(item) => <SkillRow row={item} height={rowHeight} active={item.key === openKey} colors={colors} onPress={() => setOpenKey(item.key)} />}
+        footer={footer}
+        resetOn={selection}
       />
     </View>
   );
