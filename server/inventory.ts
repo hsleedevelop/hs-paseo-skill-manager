@@ -69,6 +69,33 @@ async function newest(dirs: string[]): Promise<string | null> {
   return best >= 0 && times[best]! >= 0 ? dirs[best]! : null;
 }
 
+/** `<organization>_<account>` as Claude Code names the synced folders, or null when nobody is signed in. */
+async function signedInAccount(roots: Roots): Promise<string | null> {
+  for (const file of [join(roots.claude, ".claude.json"), join(roots.home, ".claude.json")]) {
+    const account = (await json<{ oauthAccount?: { organizationUuid?: string; accountUuid?: string } }>(file))?.oauthAccount;
+    if (account?.organizationUuid && account.accountUuid) return `${account.organizationUuid}_${account.accountUuid}`;
+  }
+  return null;
+}
+
+/** Folders of accounts that were signed in before stay behind, and Claude Code does not use them. */
+async function syncedFolder(dir: string, account: string | null): Promise<string | null> {
+  if (account) return join(dir, account);
+  return newest((await list(dir)).filter((name) => !name.startsWith(".")).map((name) => join(dir, name)));
+}
+
+/** The entries of a synced folder, where `name~g2` replaces `name`. Oldest first. */
+async function newestCopies(dir: string | null): Promise<string[]> {
+  if (!dir) return [];
+  const copies = new Map<string, { name: string; generation: number }>();
+  for (const name of (await list(dir)).filter((entry) => !entry.startsWith("."))) {
+    const [, base, digits] = /^(.*?)(?:~g(\d+))?$/.exec(name)!;
+    const generation = Number(digits ?? 1);
+    if ((copies.get(base!)?.generation ?? 0) < generation) copies.set(base!, { name, generation });
+  }
+  return [...copies.values()].sort((a, b) => a.generation - b.generation).map(({ name }) => join(dir, name));
+}
+
 async function claudeSkills(roots: Roots, settings: ClaudeSettings): Promise<{ found: Candidate[]; routerDir: string | null }> {
   const found: Candidate[] = [];
   let routerDir: string | null = null;
@@ -103,21 +130,27 @@ async function claudeSkills(roots: Roots, settings: ClaudeSettings): Promise<{ f
     add(await pluginSkills(root, manifest.skills), plugin, "plugin", true, undefined, root);
   }
 
-  // Plugins synced from the claude.ai account. `name~g2` is a newer copy of `name`.
-  const synced = join(roots.claude, "plugins", "synced");
-  for (const account of (await list(synced)).filter((name) => !name.startsWith("."))) {
-    const byName = new Map<string, { root: string; generation: number; skills: unknown }>();
-    for (const name of (await list(join(synced, account))).filter((entry) => !entry.startsWith("."))) {
-      const root = join(synced, account, name);
-      const manifest = await manifestOf(root, ".claude-plugin");
-      if (!manifest?.name) continue;
-      const generation = Number(/~g(\d+)$/.exec(name)?.[1] ?? 1);
-      if ((byName.get(manifest.name)?.generation ?? 0) < generation) byName.set(manifest.name, { root, generation, skills: manifest.skills });
-    }
-    for (const [plugin, { root, skills }] of byName) {
-      add(await pluginSkills(root, skills), plugin, "account", settings.enabledPlugins?.[`${plugin}@synced`] !== false, undefined, root);
-    }
+  // A plugin can also sit in the skills folder itself, where Superset puts its own.
+  for (const name of await list(join(roots.claude, "skills"))) {
+    const root = join(roots.claude, "skills", name);
+    const manifest = await manifestOf(root, ".claude-plugin");
+    if (manifest?.name && !(await exists(join(root, "SKILL.md")))) add(await pluginSkills(root, manifest.skills), manifest.name, "plugin", true, undefined, root);
   }
+
+  // What the signed-in claude.ai account brings: plugins, and skills Claude Code calls `anthropic-skills:…`.
+  const account = await signedInAccount(roots);
+  const plugins = await syncedFolder(join(roots.claude, "plugins", "synced"), account);
+  const byName = new Map<string, { root: string; skills: unknown }>();
+  for (const root of await newestCopies(plugins)) {
+    const manifest = await manifestOf(root, ".claude-plugin");
+    if (manifest?.name) byName.set(manifest.name, { root, skills: manifest.skills });
+  }
+  for (const [plugin, { root, skills }] of byName) {
+    add(await pluginSkills(root, skills), plugin, "account", settings.enabledPlugins?.[`${plugin}@synced`] !== false, undefined, root);
+  }
+  const accountSkills = (await newestCopies(await syncedFolder(join(roots.claude, "skills", "synced"), account))).map((root) => join(root, "SKILL.md"));
+  const present = await Promise.all(accountSkills.map(exists));
+  add(accountSkills.filter((_, index) => present[index]), "anthropic-skills", "account", true);
   return { found, routerDir };
 }
 

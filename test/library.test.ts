@@ -78,15 +78,23 @@ test("Claude plugins: installed, turned off, loaded from a folder and synced", a
   await skill("plug/off/skills/b");
   await skill("dev/loose/skills/c");
   await put("dev/loose/.claude-plugin/plugin.json", { name: "loose" });
-  await skill(".claude/plugins/synced/acct/uuid~g2/skills/d");
-  await put(".claude/plugins/synced/acct/uuid~g2/.claude-plugin/plugin.json", { name: "cloud" });
-  await skill(".claude/plugins/synced/acct/uuid/skills/old");
-  await put(".claude/plugins/synced/acct/uuid/.claude-plugin/plugin.json", { name: "cloud" });
+  await skill(".claude/plugins/synced/org_me/uuid~g2/skills/d");
+  await put(".claude/plugins/synced/org_me/uuid~g2/.claude-plugin/plugin.json", { name: "cloud" });
+  await skill(".claude/plugins/synced/org_me/uuid/skills/old");
+  await put(".claude/plugins/synced/org_me/uuid/.claude-plugin/plugin.json", { name: "cloud" });
+  // An account that was signed in before, the current one's own skill, and a plugin in the skills folder.
+  await put(".claude.json", { oauthAccount: { organizationUuid: "org", accountUuid: "me" } });
+  await skill(".claude/plugins/synced/org_other/x/skills/notmine");
+  await put(".claude/plugins/synced/org_other/x/.claude-plugin/plugin.json", { name: "other" });
+  await skill(".claude/skills/synced/org_other/notmine");
+  await skill(".claude/skills/synced/org_me/pdf");
+  await skill(".claude/skills/pack/skills/e");
+  await put(".claude/skills/pack/.claude-plugin/plugin.json", { name: "pack" });
   await put(".claude/plugins/installed_plugins.json", { plugins: { "on@m": [{ installPath: join(home, "plug/on"), installedAt: "2026-03-01" }], "off@m": [{ installPath: join(home, "plug/off") }] } });
   await put(".claude/settings.json", { enabledPlugins: { "on@m": true, "off@m": false }, env: { CLAUDE_CODE_PLUGIN_DIRS: join(home, "dev/loose") } });
   const { skills } = await make().library.list("ko");
   const claude = skills.flatMap(({ places }) => places.filter(({ tab }) => tab === "claude")).map(({ callName, source, enabled }) => [callName, source, enabled]);
-  assert.deepEqual(claude.sort(), [["cloud:d", "account", true], ["deck", "user", true], ["loose:c", "plugin", true], ["off:b", "plugin", false], ["on:a", "plugin", true]]);
+  assert.deepEqual(claude.sort(), [["anthropic-skills:pdf", "account", true], ["cloud:d", "account", true], ["deck", "user", true], ["loose:c", "plugin", true], ["off:b", "plugin", false], ["on:a", "plugin", true], ["pack:e", "plugin", true]]);
 });
 
 test("counts model calls and typed skills once, and not commands", async () => {
