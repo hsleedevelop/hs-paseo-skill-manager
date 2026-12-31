@@ -97,6 +97,64 @@ test("Claude plugins: installed, turned off, loaded from a folder and synced", a
   assert.deepEqual(claude.sort(), [["anthropic-skills:pdf", "account", true], ["cloud:d", "account", true], ["deck", "user", true], ["loose:c", "plugin", true], ["off:b", "plugin", false], ["on:a", "plugin", true], ["pack:e", "plugin", true]]);
 });
 
+test("Claude plugins bring commands: the default folder, declared files and a map of names", async () => {
+  await skill("dev/loose/skills/c");
+  await put("dev/loose/.claude-plugin/plugin.json", { name: "loose" });
+  await put("dev/loose/commands/go.md", "---\ndescription: Goes.\nname: ignored\ndisable-model-invocation: true\n---\nGo now.\n");
+  await put("dev/loose/commands/notes.txt", "no");
+  await put("dev/listed/.claude-plugin/plugin.json", { name: "listed", commands: ["./commands/one.md", "./extra"] });
+  await put("dev/listed/commands/one.md", "one");
+  await put("dev/listed/commands/left-out.md", "x");
+  await put("dev/listed/extra/two.md", "two");
+  await put("dev/mapped/.claude-plugin/plugin.json", { name: "mapped", commands: { status: { source: "./s.md" }, about: { content: "inline" } } });
+  await put("dev/mapped/s.md", "status");
+  await put(".claude/settings.json", { env: { CLAUDE_CODE_PLUGIN_DIRS: ["loose", "listed", "mapped"].map((name) => join(home, "dev", name)).join(":") } });
+  const { library } = make();
+  const { skills } = await library.list("ko");
+  assert.deepEqual(skills.map(({ kind, places }) => `${kind} ${places.find(({ tab }) => tab === "claude")!.callName}`).sort(),
+    ["command listed:one", "command listed:two", "command loose:go", "command mapped:status", "skill deck", "skill loose:c"]);
+  const go = skills.find(({ name }) => name === "go")!;
+  assert.deepEqual([go.description, go.userOnly], ["Goes.", true]);
+  assert.equal((await library.detail(go.id, "ko")).body, "Go now.\n");
+});
+
+test("typed plugin commands count whatever follows them, but not when a prompt quotes one", async () => {
+  await put("dev/loose/.claude-plugin/plugin.json", { name: "loose" });
+  await put("dev/loose/commands/go.md", "Go.");
+  // The same name as a skill: Claude Code runs the command.
+  await skill("dev/loose/skills/go");
+  await skill("dev/loose/skills/doctor");
+  await put("dev/loose/commands/clear.md", "Clear.");
+  await put(".claude/settings.json", { env: { CLAUDE_CODE_PLUGIN_DIRS: join(home, "dev/loose") } });
+  await put(TRANSCRIPT, lines(
+    said("<command-message>loose:go</command-message>\n<command-name>/loose:go</command-name>", 9), said("Go.", 9, { isMeta: true }),
+    said("<command-name>/loose:go</command-name>\n<command-message>loose:go</command-message>", 8), { type: "system", subtype: "local_command", timestamp: iso(8), content: "done" },
+    said("Condense this: <command-name>/loose:go</command-name>", 7),
+    said("<command-name>/clear</command-name>", 6),
+    call("t1", "loose:go", 5), call("t2", "clear", 4),
+  ));
+  const { ingest, library } = make();
+  await ingest.run();
+  const { skills, unmatched } = await library.list("ko");
+  const calls = Object.fromEntries(skills.filter(({ name }) => name !== "deck").map(({ kind, places }) => [`${kind} ${places[0]!.callName}`, places[0]!.usage.calls]));
+  assert.deepEqual(calls, { "command loose:go": 3, "skill loose:go": 0, "skill loose:doctor": 0, "command loose:clear": 0 });
+  assert.deepEqual(unmatched.map(({ name }) => name), ["clear"]);
+});
+
+test("transcripts read by an older version are read again, once, without counting twice", async () => {
+  await put(TRANSCRIPT, lines(call("t1", "deck", 9), said("<command-name>/loose:go</command-name>", 8)));
+  const { ingest, library } = make();
+  await ingest.run();
+  db.exec("DELETE FROM events WHERE name = 'loose:go'; DELETE FROM meta WHERE key = 'claudeReader'");
+  await ingest.run();
+  const { unmatched } = await library.list("ko");
+  assert.deepEqual(unmatched.map(({ name, calls }) => [name, calls]), [["loose:go", 1]]);
+  assert.equal((await usageOf(library, "claude")).deck!.calls, 1);
+  db.exec("DELETE FROM events");
+  await ingest.run();
+  assert.equal((await usageOf(library, "claude")).deck!.calls, 0);
+});
+
 test("counts model calls and typed skills once, and not commands", async () => {
   const repeated = lines(call("t1", "deck", 5), said("<command-name>/deck</command-name>", 4), loaded(4));
   await put(TRANSCRIPT, repeated + lines(said("<command-name>/clear</command-name>", 3), said("hello", 2), call("t2", "deck", 60 * 24 * 40)));

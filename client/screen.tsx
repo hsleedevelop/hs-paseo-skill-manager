@@ -6,13 +6,13 @@ import { skillSettings } from "../shared/settings";
 import type { Source, Tab } from "../shared/skills";
 import { useSkills, useSummaries, useSummaryLanguage } from "./data";
 import { DetailPane } from "./detail";
-import { formatDate, usageParts } from "./format";
+import { formatDate, installedKey, usageParts } from "./format";
 import { messages } from "./messages";
 import { RowList } from "./row-list";
 import { rowsOf, selectRows, sorts, startsAscending, switchTab, uses, type Row, type Selection } from "./select";
 import { SplitView } from "./split";
 import { readView, subscribeView, updateView } from "./view-store";
-import { Button, Chip, errorText, IconButton, Notice, Section, Tag, wrapRow, type Colors } from "./ui";
+import { Button, Chip, errorText, IconButton, KindBadge, Notice, Section, Tag, wrapRow, type Colors } from "./ui";
 
 const SORTS = { calls30: "sortCalls30", calls: "sortCalls", last: "sortLast", name: "sortName", installed: "sortInstalled" } as const;
 const SOURCES = { user: "sourceUser", plugin: "sourcePlugin", account: "sourceAccount", builtin: "sourceBuiltin" } as const;
@@ -165,16 +165,17 @@ function TabButton({ tab, title, count, active, colors, onPress }: { tab: Tab; t
 function SkillRow({ row: { skill, place }, height, active, colors, onPress }: { row: Row; height: number; active: boolean; colors: Colors; onPress(): void }) {
   const { t, locale } = useTranslation(messages);
   const shared = place.tab !== "shared" && skill.places.some(({ tab }) => tab === "shared");
-  const date = skill.installedAt === null ? [] : [t(skill.installedKnown ? "installed" : "installedGuess", { date: formatDate(skill.installedAt, locale) })];
+  const date = skill.installedAt === null ? [] : [t(installedKey(skill), { date: formatDate(skill.installedAt, locale) })];
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={place.callName}
+      accessibilityLabel={`${t(skill.kind)} ${place.callName}`}
       accessibilityState={{ selected: active }}
       onPress={onPress}
       style={({ pressed }) => ({ height, overflow: "hidden", gap: 3, paddingVertical: 9, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: active || pressed ? colors.surface2 : "transparent", opacity: place.enabled ? 1 : 0.6 })}
     >
       <View style={{ ...wrapRow, flexWrap: "nowrap" }}>
+        <KindBadge kind={skill.kind} text={t(skill.kind)} colors={colors} />
         <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: 13, lineHeight: 18, fontWeight: "600", flexShrink: 1 }}>{place.callName}</Text>
         {shared && <Tag text={t("shared")} colors={colors} />}
         {place.source !== "user" && <Tag text={t(SOURCES[place.source])} colors={colors} />}

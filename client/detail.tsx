@@ -4,9 +4,9 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import type { Skill, SkillDetail, TextBlock } from "../shared/skills";
 import { usePickPrompts, useSkillDetail, type Summaries } from "./data";
-import { formatDate, usageParts } from "./format";
+import { formatDate, installedKey, usageParts } from "./format";
 import { messages } from "./messages";
-import { Body, Button, errorText, Notice, Section, Tag, wrapRow, type Colors } from "./ui";
+import { Body, Button, errorText, KindBadge, Notice, Section, Tag, wrapRow, type Colors } from "./ui";
 
 export function DetailPane({ skill, callName, lang, summaries, colors }: { skill: Skill; callName: string; lang: string | null; summaries: Summaries; colors: Colors }) {
   const { t, locale } = useTranslation(messages);
@@ -14,14 +14,16 @@ export function DetailPane({ skill, callName, lang, summaries, colors }: { skill
   const detail = useSkillDetail(skill.id, lang);
   const [showBody, setShowBody] = useState(false);
   const data = detail.data;
+  const file = data?.path.split(/[\\/]/).at(-1) ?? "";
   const copy = (path: string) => copyText(path).then(() => toast.show(t("copied")), (error: unknown) => toast.error(errorText(error)));
   return (
     <View style={{ gap: 20 }}>
       <View style={{ gap: 6 }}>
         <Text accessibilityRole="header" selectable style={{ color: colors.foreground, fontSize: 18, fontWeight: "600" }}>{callName}</Text>
         <View style={wrapRow}>
+          <KindBadge kind={skill.kind} text={t(skill.kind)} colors={colors} />
           {skill.userOnly && <Tag text={t("userOnly")} colors={colors} />}
-          {skill.installedAt !== null && <Notice text={t(skill.installedKnown ? "installed" : "installedGuess", { date: formatDate(skill.installedAt, locale) })} colors={colors} />}
+          {skill.installedAt !== null && <Notice text={t(installedKey(skill), { date: formatDate(skill.installedAt, locale) })} colors={colors} />}
         </View>
         {data && (
           <View style={wrapRow}>
@@ -42,8 +44,8 @@ export function DetailPane({ skill, callName, lang, summaries, colors }: { skill
             )}
           </Section>
           <Section title={t("description")} colors={colors}><Body colors={colors}>{data.description}</Body></Section>
-          <Block title={t("triggers")} empty={t("noTriggers")} block={data.triggers} colors={colors} />
-          <Block title={t("examples")} empty={t("noExamples")} block={data.examples} colors={colors} />
+          <Block title={t("triggers")} empty={t("noTriggers", { file })} block={data.triggers} colors={colors} />
+          <Block title={t("examples")} empty={t("noExamples", { file })} block={data.examples} colors={colors} />
           <Section title={t("usage")} colors={colors}>
             {skill.places.map((place) => (
               <View key={`${place.tab}:${place.callName}`} style={wrapRow}>
@@ -54,8 +56,8 @@ export function DetailPane({ skill, callName, lang, summaries, colors }: { skill
             ))}
           </Section>
           {data.router && <RouterSection router={data.router} skill={skill} colors={colors} />}
-          <Section title={t("document")} colors={colors}>
-            <View style={wrapRow}><Button title={t(showBody ? "hideDocument" : "showDocument")} icon="FileText" colors={colors} onPress={() => setShowBody(!showBody)} /></View>
+          <Section title={file} colors={colors}>
+            <View style={wrapRow}><Button title={t(showBody ? "hideDocument" : "showDocument", { file })} icon="FileText" colors={colors} onPress={() => setShowBody(!showBody)} /></View>
             {showBody && <Markdown>{data.body}</Markdown>}
             {showBody && data.bodyCut && <Notice text={t("cut")} colors={colors} />}
           </Section>

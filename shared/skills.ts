@@ -11,6 +11,10 @@ export type Provider = (typeof providers)[number];
 export const sources = ["user", "plugin", "account", "builtin"] as const;
 export type Source = (typeof sources)[number];
 
+/** A folder with a SKILL.md, or a plugin's `commands/<name>.md`. */
+export const kinds = ["skill", "command"] as const;
+export type Kind = (typeof kinds)[number];
+
 export const usageSchema = z.object({
   /** Times the model called the skill or the person ran it by name. */
   calls: z.number(),
@@ -35,6 +39,7 @@ export type Place = z.infer<typeof placeSchema>;
 
 export const skillSchema = z.object({
   id: z.string(),
+  kind: z.enum(kinds),
   name: z.string(),
   description: z.string(),
   /** The generated one-line summary in the requested language. */
@@ -62,7 +67,7 @@ export const listSkills = defineRpc({
   output: z.object({
     skills: z.array(skillSchema),
     tabs: z.array(z.enum(tabs)),
-    /** Recorded names with no SKILL.md on this host: built in, a slash command, renamed or removed. */
+    /** Recorded names with no file on this host: built in, renamed or removed. */
     unmatched: z.array(z.object({ provider: z.enum(providers), name: z.string(), calls: z.number(), lastAt: z.number() })),
     /** The oldest recorded call, so a low count can be read against it. */
     since: z.record(z.string(), z.number()),

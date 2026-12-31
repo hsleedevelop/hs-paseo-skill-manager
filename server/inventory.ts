@@ -1,15 +1,16 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import type { Provider, Source, Tab } from "../shared/skills.ts";
+import type { Kind, Provider, Source, Tab } from "../shared/skills.ts";
 import { parseSkill, type Frontmatter } from "./frontmatter.ts";
 import type { Roots } from "./paths.ts";
 
 export type FoundPlace = { tab: Tab; callName: string; source: Source; plugin: string | null; enabled: boolean };
 export type FoundSkill = {
   id: string;
+  kind: Kind;
   name: string;
-  /** The real SKILL.md, after links. */
+  /** The real file, after links. */
   path: string;
   description: string;
   hash: string;
@@ -23,7 +24,7 @@ export type Inventory = { skills: FoundSkill[]; tabs: Tab[]; routerDir: string |
 export type ClaudeSettings = { env?: Record<string, string>; enabledPlugins?: Record<string, boolean>; pluginConfigs?: Record<string, { options?: Record<string, unknown> }> };
 
 /** `named`: called by the name in its frontmatter, as Claude Code does for plugin skills. */
-type Candidate = FoundPlace & { file: string; installedAt?: number; named?: boolean };
+type Candidate = FoundPlace & { file: string; installedAt?: number; named?: boolean; kind?: Kind };
 
 async function json<T>(path: string): Promise<T | null> {
   try {
@@ -60,7 +61,23 @@ async function pluginSkills(root: string, declared: unknown): Promise<string[]> 
   return files;
 }
 
-type Manifest = { name?: string; skills?: unknown };
+/**
+ * A plugin's commands: the files and folders it declares instead of its `commands` folder. In an object
+ * the key is the name, and an entry with inline `content` has no file to show.
+ */
+async function pluginCommands(root: string, declared: unknown): Promise<{ name: string; file: string }[]> {
+  if (declared && typeof declared === "object" && !Array.isArray(declared)) {
+    return Object.entries(declared).flatMap(([name, entry]) => (typeof entry?.source === "string" ? [{ name, file: resolve(root, entry.source) }] : []));
+  }
+  const paths = (Array.isArray(declared) ? declared : [declared]).filter((path): path is string => typeof path === "string");
+  const files = await Promise.all((paths.length > 0 ? paths : ["commands"]).map(async (path) => {
+    const full = resolve(root, path);
+    return full.endsWith(".md") ? [full] : (await list(full)).filter((name) => name.endsWith(".md")).map((name) => join(full, name));
+  }));
+  return files.flat().map((file) => ({ name: basename(file, ".md"), file }));
+}
+
+type Manifest = { name?: string; skills?: unknown; commands?: unknown };
 const manifestOf = (root: string, folder: string) => json<Manifest>(join(root, folder, "plugin.json"));
 
 async function newest(dirs: string[]): Promise<string | null> {
@@ -105,9 +122,15 @@ async function claudeSkills(roots: Roots, settings: ClaudeSettings): Promise<{ f
       found.push({ tab: "claude", file, callName: plugin ? `${plugin}:${own}` : own, source, plugin, enabled, installedAt, named: plugin !== null });
     }
   };
+  const addPlugin = async (root: string, plugin: string, declared: { skills?: unknown; commands?: unknown }, source: Source, enabled: boolean, installedAt?: number) => {
+    add(await pluginSkills(root, declared.skills), plugin, source, enabled, installedAt, root);
+    for (const { name, file } of await pluginCommands(root, declared.commands)) {
+      found.push({ tab: "claude", file, kind: "command", callName: `${plugin}:${name}`, source, plugin, enabled, installedAt });
+    }
+  };
   add(await skillsIn(join(roots.claude, "skills")), null, "user", true);
 
-  const installed = await json<{ plugins?: Record<string, { installPath: string; installedAt?: string; entryDeclarations?: { skills?: unknown } }[]> }>(join(roots.claude, "plugins", "installed_plugins.json"));
+  const installed = await json<{ plugins?: Record<string, { installPath: string; installedAt?: string; entryDeclarations?: { skills?: unknown; commands?: unknown } }[]> }>(join(roots.claude, "plugins", "installed_plugins.json"));
   for (const [key, entries] of Object.entries(installed?.plugins ?? {})) {
     const entry = entries[0];
     if (!entry) continue;
@@ -115,7 +138,8 @@ async function claudeSkills(roots: Roots, settings: ClaudeSettings): Promise<{ f
     const plugin = manifest?.name ?? key.split("@")[0]!;
     const enabled = settings.enabledPlugins?.[key] === true;
     if (plugin === "hs-router" && enabled) routerDir = entry.installPath;
-    add(await pluginSkills(entry.installPath, entry.entryDeclarations?.skills ?? manifest?.skills), plugin, "plugin", enabled, dateOf(entry.installedAt), entry.installPath);
+    const declared = { skills: entry.entryDeclarations?.skills ?? manifest?.skills, commands: entry.entryDeclarations?.commands ?? manifest?.commands };
+    await addPlugin(entry.installPath, plugin, declared, "plugin", enabled, dateOf(entry.installedAt));
   }
 
   // Checkouts loaded straight from a folder. The variable usually lives in settings.json, which the
@@ -127,26 +151,26 @@ async function claudeSkills(roots: Roots, settings: ClaudeSettings): Promise<{ f
     if (!manifest) continue;
     const plugin = manifest.name ?? basename(root);
     if (plugin === "hs-router") routerDir = root;
-    add(await pluginSkills(root, manifest.skills), plugin, "plugin", true, undefined, root);
+    await addPlugin(root, plugin, manifest, "plugin", true);
   }
 
   // A plugin can also sit in the skills folder itself, where Superset puts its own.
   for (const name of await list(join(roots.claude, "skills"))) {
     const root = join(roots.claude, "skills", name);
     const manifest = await manifestOf(root, ".claude-plugin");
-    if (manifest?.name && !(await exists(join(root, "SKILL.md")))) add(await pluginSkills(root, manifest.skills), manifest.name, "plugin", true, undefined, root);
+    if (manifest?.name && !(await exists(join(root, "SKILL.md")))) await addPlugin(root, manifest.name, manifest, "plugin", true);
   }
 
   // What the signed-in claude.ai account brings: plugins, and skills Claude Code calls `anthropic-skills:…`.
   const account = await signedInAccount(roots);
   const plugins = await syncedFolder(join(roots.claude, "plugins", "synced"), account);
-  const byName = new Map<string, { root: string; skills: unknown }>();
+  const byName = new Map<string, { root: string; manifest: Manifest }>();
   for (const root of await newestCopies(plugins)) {
     const manifest = await manifestOf(root, ".claude-plugin");
-    if (manifest?.name) byName.set(manifest.name, { root, skills: manifest.skills });
+    if (manifest?.name) byName.set(manifest.name, { root, manifest });
   }
-  for (const [plugin, { root, skills }] of byName) {
-    add(await pluginSkills(root, skills), plugin, "account", settings.enabledPlugins?.[`${plugin}@synced`] !== false, undefined, root);
+  for (const [plugin, { root, manifest }] of byName) {
+    await addPlugin(root, plugin, manifest, "account", settings.enabledPlugins?.[`${plugin}@synced`] !== false);
   }
   const accountSkills = (await newestCopies(await syncedFolder(join(roots.claude, "skills", "synced"), account))).map((root) => join(root, "SKILL.md"));
   const present = await Promise.all(accountSkills.map(exists));
@@ -238,15 +262,16 @@ export async function readInventory(roots: Roots): Promise<Inventory> {
   }
 
   const skills = new Map<string, FoundSkill>();
-  for (const { file, installedAt, named, ...place } of candidates) {
+  for (const { file, installedAt, named, kind = "skill", ...place } of candidates) {
     try {
       const path = await realpath(file);
       let skill = skills.get(path);
       if (!skill) {
-        const [text, folder] = await Promise.all([readFile(path, "utf8"), stat(dirname(path))]);
+        const [text, folder] = await Promise.all([readFile(path, "utf8"), stat(kind === "command" ? path : dirname(path))]);
         const parsed = parseSkill(text);
         skill = {
           id: createHash("sha256").update(path).digest("hex").slice(0, 16),
+          kind,
           name: place.callName.split(":").at(-1)!,
           path,
           description: parsed.fields.description ?? "",

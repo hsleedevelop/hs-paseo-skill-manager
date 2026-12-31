@@ -15,9 +15,10 @@ const textOf = (content: unknown): string =>
   : "";
 
 /**
- * Claude Code: the model's Skill calls, and skills run as `/name`. A typed name counts only when the
- * skill's body follows it, which leaves out built-in and plugin commands. The rule comes from the
- * hs-dev band plugin. A resumed session repeats old lines in a new
+ * Claude Code: the model's Skill calls, and skills and plugin commands run as `/name`. A typed
+ * `plugin:name` always counts: what follows it depends on whether a hook answers the command. A bare
+ * name counts only when a skill's body follows it, which leaves out built-in commands. That rule comes
+ * from the hs-dev band plugin. A resumed session repeats old lines in a new
  * file, sometimes under a new uuid, so an id is the call's own or its time and name.
  */
 export class ClaudeReader {
@@ -52,8 +53,11 @@ export class ClaudeReader {
       if (this.typed && row.isMeta && body.startsWith("Base directory for this skill")) {
         this.events.push({ id: `claude:${this.typed.id}`, provider: "claude", kind: "call", name: this.typed.name, path: null, at: this.typed.at, session: this.typed.session });
       }
-      const name = row.isMeta ? undefined : /<command-name>\/([^<\s]+)<\/command-name>/.exec(body)?.[1];
-      this.typed = name ? { name, id: `typed:${at}:${name}`, at, session } : null;
+      // A prompt that quotes an earlier session has the tag further in.
+      const name = row.isMeta || !/^\s*<command-/.test(body) ? undefined : /<command-name>\/([^<\s]+)<\/command-name>/.exec(body)?.[1];
+      const typed = name ? { name, id: `typed:${at}:${name}`, at, session } : null;
+      this.typed = typed?.name.includes(":") ? null : typed;
+      if (typed && !this.typed) this.events.push({ id: `claude:${typed.id}`, provider: "claude", kind: "call", name: typed.name, path: null, at, session });
     }
   }
 }

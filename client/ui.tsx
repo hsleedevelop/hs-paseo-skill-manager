@@ -2,6 +2,7 @@ import type { PluginHostProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
+import type { Kind } from "../shared/skills";
 
 export type Colors = PluginHostProps["theme"]["colors"];
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -66,6 +67,18 @@ export function Tag({ text, colors, tone = "muted" }: { text: string; colors: Co
   const color = { muted: colors.foregroundMuted, warning: colors.statusWarning, success: colors.statusSuccess }[tone];
   return (
     <View style={{ paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, borderWidth: 1, borderColor: colors.border }}>
+      <Text style={{ color, fontSize: 11 }}>{text}</Text>
+    </View>
+  );
+}
+
+/** Says which of the two an entry is. Commands are filled, so they stand out among the skills. */
+export function KindBadge({ kind, text, colors }: { kind: Kind; text: string; colors: Colors }) {
+  const command = kind === "command";
+  const color = command ? colors.accentForeground : colors.foregroundMuted;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, borderWidth: 1, borderColor: command ? colors.accent : colors.border, backgroundColor: command ? colors.accent : "transparent" }}>
+      <Icon name={command ? "Terminal" : "BookOpen"} size={10} color={color} />
       <Text style={{ color, fontSize: 11 }}>{text}</Text>
     </View>
   );

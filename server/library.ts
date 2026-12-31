@@ -131,7 +131,7 @@ export class SkillLibrary {
       skills: skills.map((skill): Skill => {
         const mine = picks?.get(skill.id) ?? [];
         return {
-          id: skill.id, name: skill.name, description: skill.description, summary: summaries.get(skill.hash)?.summary ?? null,
+          id: skill.id, kind: skill.kind, name: skill.name, description: skill.description, summary: summaries.get(skill.hash)?.summary ?? null,
           userOnly: skill.userOnly, installedAt: skill.installedAt, installedKnown: skill.installedKnown,
           places: skill.places.map((place) => ({ ...place, usage: usage.get(`${place.tab}:${skill.id}`) ?? noUsage() })),
           router: picks && skill.places.some(({ tab }) => tab === "claude") ? { picks: mine.length, followed: mine.filter(({ outcome }) => outcome !== "ignored").length } : null,
@@ -208,7 +208,7 @@ export class SkillLibrary {
       const { skills } = await this.read(true);
       const wanted = new Set(ids);
       const saved = this.stored(lang);
-      // The same SKILL.md installed twice needs one summary.
+      // The same file installed twice needs one summary.
       const queue = [...new Map(skills.filter((skill) => wanted.has(skill.id) && !saved.has(skill.hash)).map((skill) => [skill.hash, skill])).values()];
       this.summaries.total = queue.length;
       const model = await this.model();
@@ -227,7 +227,7 @@ export class SkillLibrary {
     for (let batch = batches.shift(); batch && !abort.signal.aborted; batch = batches.shift()) {
       try {
         const written = await this.ask(batch.map((skill) => ({
-          id: skill.id, name: skill.name, description: skill.description, body: skill.parsed.body,
+          id: skill.id, kind: skill.kind, name: skill.name, description: skill.description, body: skill.parsed.body,
           needs: { triggers: originalTriggers(skill.parsed).length === 0, examples: originalExample(skill.parsed) === null },
         })), lang, model, abort.signal);
         const add = this.db.prepare("INSERT OR REPLACE INTO summaries (hash, lang, version, summary, triggers, examples, model, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");

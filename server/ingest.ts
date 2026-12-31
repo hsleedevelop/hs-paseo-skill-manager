@@ -9,6 +9,8 @@ import { pickRows } from "./router-log.ts";
 import { ClaudeReader, codexLine, CursorReader, type Event } from "./transcripts.ts";
 
 const CHUNK = 4 * 1024 * 1024;
+/** Raise it when ClaudeReader finds more than before, so transcripts already read are read again. */
+const CLAUDE_READER = "2";
 const unzstd = promisify(zstdDecompress);
 type Kind = "claude" | "codex" | "cursor" | "router";
 type LogFile = { path: string; key: string; kind: Kind };
@@ -99,6 +101,8 @@ export class Ingest {
 
   async run(): Promise<void> {
     const files = await logFiles(this.roots);
+    if (this.stopped) return;
+    this.rereadClaude();
     this.scan.total = files.length;
     const known = this.db.prepare("SELECT size, mtime, offset FROM files WHERE key = ?");
     for (const file of files) {
@@ -118,6 +122,15 @@ export class Ingest {
         console.error(`[hs-skill-manager] Skipped ${file.path}`, error instanceof Error ? error.message : error);
       }
     }
+  }
+
+  /** Ids keep the calls that are already stored from counting twice. */
+  private rereadClaude(): void {
+    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'claudeReader'").get() as { value: string } | undefined;
+    if (row?.value === CLAUDE_READER) return;
+    const folder = join(this.roots.claude, "projects", "/");
+    this.db.prepare("DELETE FROM files WHERE substr(key, 1, length(?)) = ?").run(folder, folder);
+    this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('claudeReader', ?)").run(CLAUDE_READER);
   }
 
   private async read(file: LogFile, from: number, mtime: number, size: number): Promise<void> {
