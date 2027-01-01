@@ -15,6 +15,10 @@ export type Source = (typeof sources)[number];
 export const kinds = ["skill", "command"] as const;
 export type Kind = (typeof kinds)[number];
 
+/** The situations the picker above the composer sorts by, in the order it shows them. */
+export const categories = ["explain", "plan", "build", "fix", "review", "tune", "organize", "results", "media", "research", "delegate", "ship", "control", "setup"] as const;
+export type Category = (typeof categories)[number];
+
 export const usageSchema = z.object({
   /** Times the model called the skill or the person ran it by name. */
   calls: z.number(),
@@ -44,6 +48,8 @@ export const skillSchema = z.object({
   description: z.string(),
   /** The generated one-line summary in the requested language. */
   summary: z.string().nullable(),
+  /** The situations it is for, best fit first. Null until it is sorted. */
+  categories: z.array(z.enum(categories)).nullable(),
   /** Only the person can run it (`disable-model-invocation: true`). */
   userOnly: z.boolean(),
   installedAt: z.number().nullable(),
@@ -128,8 +134,12 @@ export const pickPrompts = defineRpc({
 
 export const refreshSkills = defineRpc({ name: "skills.refresh", input: z.object({}), output: scanSchema });
 
-export const summaryState = z.object({ running: z.boolean(), done: z.number(), failed: z.number(), total: z.number(), error: z.string().nullable() });
-export type SummaryState = z.infer<typeof summaryState>;
-export const startSummaries = defineRpc({ name: "summaries.start", input: z.object({ ids: z.array(skillId).min(1).max(2000), lang }), output: summaryState });
-export const getSummaries = defineRpc({ name: "summaries.state", input: z.object({}), output: summaryState });
-export const stopSummaries = defineRpc({ name: "summaries.stop", input: z.object({}), output: summaryState });
+const jobState = z.object({ running: z.boolean(), done: z.number(), failed: z.number(), total: z.number(), error: z.string().nullable() });
+export type JobState = z.infer<typeof jobState>;
+export const startSummaries = defineRpc({ name: "summaries.start", input: z.object({ ids: z.array(skillId).min(1).max(2000), lang }), output: jobState });
+export const getSummaries = defineRpc({ name: "summaries.state", input: z.object({}), output: jobState });
+export const stopSummaries = defineRpc({ name: "summaries.stop", input: z.object({}), output: jobState });
+
+/** Sends the names and descriptions of these skills to Claude to sort them into `categories`. */
+export const startCategories = defineRpc({ name: "categories.start", input: z.object({ ids: z.array(skillId).min(1).max(2000) }), output: jobState });
+export const getCategories = defineRpc({ name: "categories.state", input: z.object({}), output: jobState });

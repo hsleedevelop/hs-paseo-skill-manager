@@ -7,6 +7,12 @@ HS Skill Manager lists the skills and plugin commands installed on a Paseo host 
 
 Sort by calls in the last 30 days, all calls, last use, name or install date. Filter by used, never used, run by you only, and by where the skill came from. Drag the bar between the list and the details to resize them; the width is kept on each device.
 
+## Find a skill from the chat
+
+The **Skills** button above the message box of a Claude, Codex or Cursor chat lists what that agent can run, with the summary in your language and the most used first. Pick a category for the situation you are in, such as Why & how, Fix, Tune or Video & images, or search by what you want to do or by name. Choosing one, or pressing Enter for the first match, puts its `/name` at the start of your draft and keeps the text you typed. Nothing is sent until you send it.
+
+The categories fill in after you press Sort. New skills, and those whose description changes, wait for the next press.
+
 ## Each skill
 
 - What it is for, its triggers and examples. They come from SKILL.md; where it has none, a summary adds some and marks them Generated.
@@ -17,12 +23,14 @@ Another plugin can open one skill as a workspace tab: `workspaceLayout.open({ pa
 
 ## Where data goes
 
-- Counts and summaries are kept in `~/.paseo/plugin-data/hs-skill-manager/skills.db` on the host, so they outlive the transcripts they came from. It holds names and times, no conversation text. Request text is read from Claude's transcripts when you open a skill.
+- Counts, categories and summaries are kept in `~/.paseo/plugin-data/hs-skill-manager/skills.db` on the host, so they outlive the transcripts they came from. It holds names and times, no conversation text. Request text is read from Claude's transcripts when you open a skill.
+- **Categories** are made only when you press Sort. It sends the name and description of each skill not sorted yet, the same way as summaries below, and keeps the answer in the same file.
 - **Summaries** are made only when you press the button. It sends the opening of each skill or command file to Anthropic through the host's Claude Code CLI, which counts against your plan. The run has no tools and is not saved. The language follows the app, or the one you set.
 
 ## Limits
 
 - Skills inside project folders are not listed. Neither are your own commands in `~/.claude/commands`, a plugin's commands in subfolders, or those written inside its manifest. Built-in skills without a file show only as recorded names below the list.
+- The button is not on a new chat's first draft or the New workspace screen, where Paseo shows no such buttons. A skill without a summary shows its own description there.
 - An install date is exact for skills installed with the `skills` CLI and for Claude Code plugins. For others it is the day the folder was made.
 
-Requires Paseo 0.22.4 or later. Summaries need the Claude Code CLI, signed in on the host. The interface is in English and Korean.
+Requires Paseo 0.22.4 or later. Summaries and categories need the Claude Code CLI, signed in on the host. The interface is in English and Korean.

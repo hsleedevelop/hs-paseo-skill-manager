@@ -8,7 +8,7 @@ import { parseReply, promptFor } from "../server/summary-prompt.ts";
 import type { Skill } from "../shared/skills.ts";
 
 const make = (name: string, calls: number, more: Partial<Skill> = {}, enabled = true): Skill => ({
-  id: name, kind: "skill", name, description: `about ${name}`, summary: null, userOnly: false, installedAt: calls || null, installedKnown: true, router: null,
+  id: name, kind: "skill", name, description: `about ${name}`, summary: null, categories: null, userOnly: false, installedAt: calls || null, installedKnown: true, router: null,
   places: [{ tab: "claude", callName: name, source: "user", plugin: null, enabled, usage: { calls, calls30: 0, reads: 0, lastAt: calls || null } }], ...more,
 });
 const rows = rowsOf([make("b", 2), make("a", 0), make("c", 9, { summary: "슬라이드 제작" }), make("off", 1, {}, false)], "claude");

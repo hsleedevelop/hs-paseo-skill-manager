@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import { providers, type Pick, type Provider, type Skill, type SkillDetail, type SummaryState, type Usage } from "../shared/skills.ts";
+import { providers, type Pick, type Provider, type Skill, type SkillDetail, type JobState, type Usage } from "../shared/skills.ts";
+import { categoryKey, type Categorizer } from "./categorize.ts";
 import { originalExample, originalTriggers } from "./frontmatter.ts";
 import type { Ingest } from "./ingest.ts";
 import { readInventory, type FoundSkill, type Inventory } from "./inventory.ts";
@@ -30,16 +31,18 @@ export class SkillLibrary {
   private roots: Roots;
   private ingest: Ingest;
   private ask: Ask;
+  private categorizer: Categorizer;
   private model: () => Promise<string>;
   private current: Promise<Read> | null = null;
-  private summaries: SummaryState = { running: false, done: 0, failed: 0, total: 0, error: null };
+  private summaries: JobState = { running: false, done: 0, failed: 0, total: 0, error: null };
   private abort: AbortController | null = null;
 
-  constructor(options: { db: DatabaseSync; roots: Roots; ingest: Ingest; ask: Ask; model: () => Promise<string> }) {
+  constructor(options: { db: DatabaseSync; roots: Roots; ingest: Ingest; ask: Ask; categorizer: Categorizer; model: () => Promise<string> }) {
     this.db = options.db;
     this.roots = options.roots;
     this.ingest = options.ingest;
     this.ask = options.ask;
+    this.categorizer = options.categorizer;
     this.model = options.model;
   }
 
@@ -126,13 +129,14 @@ export class SkillLibrary {
     }
     const since = this.db.prepare("SELECT provider, min(at) AS at FROM events GROUP BY provider").all() as { provider: string; at: number }[];
     const summaries = this.stored(lang);
+    const sorted = this.categorizer.stored();
     const picks = router ? this.picks(skills) : null;
     return {
       skills: skills.map((skill): Skill => {
         const mine = picks?.get(skill.id) ?? [];
         return {
           id: skill.id, kind: skill.kind, name: skill.name, description: skill.description, summary: summaries.get(skill.hash)?.summary ?? null,
-          userOnly: skill.userOnly, installedAt: skill.installedAt, installedKnown: skill.installedKnown,
+          categories: sorted.get(categoryKey(skill)) ?? null, userOnly: skill.userOnly, installedAt: skill.installedAt, installedKnown: skill.installedKnown,
           places: skill.places.map((place) => ({ ...place, usage: usage.get(`${place.tab}:${skill.id}`) ?? noUsage() })),
           router: picks && skill.places.some(({ tab }) => tab === "claude") ? { picks: mine.length, followed: mine.filter(({ outcome }) => outcome !== "ignored").length } : null,
         };
@@ -192,14 +196,22 @@ export class SkillLibrary {
     return result;
   }
 
+  categoryState = () => this.categorizer.state;
+
+  async startCategories(ids: readonly string[]): Promise<JobState> {
+    const { skills } = await this.read(true);
+    const wanted = new Set(ids);
+    return this.categorizer.start(skills.filter(({ id }) => wanted.has(id)).map(({ id, name, description, places }) => ({ id, name, description, callName: places[0]?.callName ?? name })));
+  }
+
   summaryState = () => this.summaries;
 
-  stopSummaries(): SummaryState {
+  stopSummaries(): JobState {
     this.abort?.abort();
     return this.summaries;
   }
 
-  async startSummaries(ids: readonly string[], lang: string): Promise<SummaryState> {
+  async startSummaries(ids: readonly string[], lang: string): Promise<JobState> {
     if (this.summaries.running) return this.summaries;
     this.summaries = { running: true, done: 0, failed: 0, total: 0, error: null };
     const abort = new AbortController();

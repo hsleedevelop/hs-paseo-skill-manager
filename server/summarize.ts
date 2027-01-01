@@ -12,17 +12,21 @@ const MAX_OUTPUT_CHARS = 512 * 1024;
  * SKILL.md it reads cannot make it act. Settings still load, because their `env` and `apiKeyHelper`
  * are how some people sign in.
  */
-const args = (model: string) => [
-  "-p", "--model", model, "--effort", "low", "--system-prompt", SYSTEM_PROMPT, "--tools", "", "--disallowedTools", "*", "--strict-mcp-config",
+const args = (model: string, system: string) => [
+  "-p", "--model", model, "--effort", "low", "--system-prompt", system, "--tools", "", "--disallowedTools", "*", "--strict-mcp-config",
   "--settings", JSON.stringify({ disableAllHooks: true, env: { CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1", CLAUDE_CODE_PLUGIN_DIRS: "" } }),
   "--disable-slash-commands", "--no-session-persistence", "--output-format", "json",
 ];
 
 /** What Claude wrote for each skill, by id. Skills it left out are missing. Throws when it gave no answer. */
 export async function askClaude(skills: readonly SkillText[], lang: string, model: string, signal: AbortSignal): Promise<Map<string, Generated>> {
+  return parseReply(await askForText(SYSTEM_PROMPT, promptFor(skills, lang), model, signal), skills);
+}
+
+export async function askForText(system: string, prompt: string, model: string, signal: AbortSignal): Promise<string> {
   const cwd = await mkdtemp(join(tmpdir(), "hs-skill-manager-"));
   try {
-    return parseReply(await run(args(model), promptFor(skills, lang), cwd, signal), skills);
+    return await run(args(model, system), prompt, cwd, signal);
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

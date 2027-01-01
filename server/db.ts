@@ -50,6 +50,13 @@ export function openDatabase(file: string): DatabaseSync {
       at INTEGER NOT NULL,
       PRIMARY KEY (hash, lang, version)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS categories (
+      key TEXT NOT NULL,           -- hash of the skill's name and description
+      version INTEGER NOT NULL,
+      categories TEXT NOT NULL,
+      at INTEGER NOT NULL,
+      PRIMARY KEY (key, version)
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
   `);
   return db;
