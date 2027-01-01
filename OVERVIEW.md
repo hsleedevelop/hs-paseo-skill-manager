@@ -9,7 +9,7 @@ Sort by calls in the last 30 days, all calls, last use, name or install date. Fi
 
 ## Find a skill from the chat
 
-The **Skills** button above the message box of a Claude, Codex or Cursor chat lists what that agent can run, with the summary in your language and the most used first. Pick a category for the situation you are in, such as Why & how, Fix, Tune or Video & images, or search by what you want to do or by name. Choosing one, or pressing Enter for the first match, puts its `/name` at the start of your draft and keeps the text you typed. Nothing is sent until you send it.
+The **Skills** button above the message box of a Claude, Codex or Cursor chat lists what that agent can run, with the summary in your language and the most used first. Pick a category for the situation you are in, such as Why, Fix, Tune or Media, or search by what you want to do or by name. Choosing one, or pressing Enter for the first match, puts its `/name` at the start of your draft and keeps the text you typed. Nothing is sent until you send it.
 
 The categories fill in after you press Sort. New skills, and those whose description changes, wait for the next press.
 
