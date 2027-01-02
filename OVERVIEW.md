@@ -11,6 +11,8 @@ Sort by calls in the last 30 days, all calls, last use, name or install date. Fi
 
 The **Skills** button above the message box of a Claude, Codex or Cursor chat lists what that agent can run, with the summary in your language and the most used first. Pick a category for the situation you are in, such as Why, Fix, Tune or Media, or search by what you want to do or by name. Choosing one, or pressing Enter for the first match, puts its `/name` at the start of your draft and keeps the text you typed. Nothing is sent until you send it.
 
+A new chat's first draft and the New workspace screen have the same **Skills** button inside the message box, because Paseo shows buttons above it only once an agent runs.
+
 The categories fill in after you press Sort. New skills, and those whose description changes, wait for the next press.
 
 ## Each skill
@@ -30,7 +32,7 @@ Another plugin can open one skill as a workspace tab: `workspaceLayout.open({ pa
 ## Limits
 
 - Skills inside project folders are not listed. Neither are your own commands in `~/.claude/commands`, a plugin's commands in subfolders, or those written inside its manifest. Built-in skills without a file show only as recorded names below the list.
-- The button is not on a new chat's first draft or the New workspace screen, where Paseo shows no such buttons. A skill without a summary shows its own description there.
+- Paseo decides where the button sits inside the message box, and on a phone it is in the sheet the model button opens. A skill without a summary shows its own description in the list.
 - An install date is exact for skills installed with the `skills` CLI and for Claude Code plugins. For others it is the day the folder was made.
 
 Requires Paseo 0.22.4 or later. Summaries and categories need the Claude Code CLI, signed in on the host. The interface is in English and Korean.
